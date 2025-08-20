@@ -1,0 +1,1301 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Plus, CheckCircle2, Moon, Sun, Sparkles, Map as MapIcon, Zap, Settings as Cog,
+  LayoutDashboard, ListChecks, TrendingUp, Activity, X, ChevronRight, Search
+} from "lucide-react";
+
+/* =============================================================
+   VINEETH LIFE OS — Futuristic Revamp (Glass + Neon)
+   v7 (final):
+   - Fix: MindMap defined (no crash), pan/zoom stable
+   - Replace confetti → Neo-Award celebration overlay
+   - Better fonts/visuals, remove checkered bg
+   - AI Search: ChatGPT open + optional OpenAI API inline
+   - Edit titles/descriptions/deadlines everywhere
+   - Daily check-ins vanish when done + Today Log
+   - Wizard generates phases/milestones/go-habits + sales subtasks
+   - Client Calculator page
+   - Full tagging: create tags anywhere; link tasks ⇄ short ⇄ long
+   - Dark / Light / Auto theme
+   ============================================================= */
+
+/* -------------------- THEME (Futuristic) --------------------- */
+const THEME_CSS = 
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
+:root {
+  --bg: radial-gradient(1200px 600px at 20% -10%, #0a1330 0%, transparent 60%),
+        radial-gradient(900px 500px at 110% 0%, #5b2bff66 0%, transparent 60%),
+        linear-gradient(180deg, #070b18, #070b18);
+  --glass: rgba(255,255,255,0.08);
+  --glassLight: rgba(255,255,255,0.14);
+  --fg: #E8EEFF;
+  --muted: #9DB4D3;
+  --border: rgba(230,240,255,0.16);
+  --shadow: 0 24px 60px rgba(0,0,0,0.35);
+  --brand1: #7C3AED; /* violet */
+  --brand2: #06B6D4; /* cyan */
+  --brand3: #22C55E; /* green */
+  --ringTrack: rgba(255,255,255,0.18);
+  --focus: 0 0 0 2px #60A5FA;
+}
+:root[data-theme='light']{
+  --bg: radial-gradient(900px 500px at 0% -10%, #a2c9ff55 0%, transparent 60%),
+        radial-gradient(900px 500px at 110% 0%, #cab6ff55 0%, transparent 60%),
+        linear-gradient(180deg, #f7fbff, #eef4ff);
+  --glass: rgba(255,255,255,0.6);
+  --glassLight: rgba(255,255,255,0.85);
+  --fg: #0b1020;
+  --muted: #42526b;
+  --border: rgba(6,8,15,0.12);
+  --shadow: 0 14px 40px rgba(6,8,15,0.15);
+  --ringTrack: rgba(6,8,15,0.15);
+  --focus: 0 0 0 2px #2563EB;
+}
+*{box-sizing:border-box}
+html,body,#root{height:100%}
+body{
+  margin:0; color:var(--fg); background: var(--bg); background-attachment: fixed;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue";
+}
+h1,h2,h3,h4,h5{font-family: "Space Grotesk", "Plus Jakarta Sans", ui-sans-serif; letter-spacing: .2px}
+button:focus, input:focus, select:focus, textarea:focus { outline: var(--focus); }
+;
+
+/* -------------------- UTIL --------------------- */
+const uid = () => Math.random().toString(36).slice(2, 10);
+const todayKey = () => new Date().toISOString().slice(0, 10);
+const daysAgoKey = (n) => { const d=new Date(); d.setDate(d.getDate()-n); return d.toISOString().slice(0,10); };
+const clamp01 = (x) => Math.max(0, Math.min(1, x ?? 0));
+const fmtPct = (x) => ${Math.round(clamp01(x) * 100)}%;
+const monthsBetween = (d1, d2) => Math.max(1, Math.round((d2 - d1) / (1000 * 60 * 60 * 24 * 30.4375)));
+
+/* -------------------- STORAGE --------------------- */
+const STORAGE_KEY = "lifedos_state_v7";
+function weekKey(d) { const date=new Date(d); const jan1=new Date(date.getFullYear(),0,1); const week=Math.floor((date-jan1)/(1000*60*60*24*7)); return ${date.getFullYear()}-w${week}; }
+
+/* -------------------- DEFAULT STATE --------------------- */
+const defaultState = () => ({
+  theme: "dark", // 'light' | 'dark' | 'auto'
+  areas: ["Health","Wealth","Mental","Relationships"],
+  tags: [
+    { id:"tag_wealth_1m", name:"$1M by 2026", color:"#7C3AED" },
+    { id:"tag_bf13", name:"13% Body Fat", color:"#06B6D4" },
+    { id:"tag_credit", name:"Credit Rehab", color:"#22C55E" },
+  ],
+  habits: [
+    { id: uid(), area: "Health", title: "Gym (45+ min)", type: "checkbox", target: 1, unit: "done", linkedLongTermId: "health_bf13", impactWeight: 0.5, recurring: true, tags:["tag_bf13"] },
+    { id: uid(), area: "Health", title: "Protein 160g", type: "number", target: 160, unit: "g", linkedLongTermId: "health_bf13", impactWeight: 0.3, recurring: true, tags:["tag_bf13"] },
+    { id: uid(), area: "Health", title: "Sleep quality", type: "rating", target: 4, unit: "/5", linkedLongTermId: "health_bf13", impactWeight: 0.2, recurring: true, tags:["tag_bf13"] },
+
+    { id: uid(), area: "Wealth", title: "Daily outreach", type: "number", target: 100, unit: "msgs", linkedLongTermId: "wealth_1m_2026", impactWeight: 0.5, recurring: true, tags:["tag_wealth_1m"] },
+    { id: uid(), area: "Wealth", title: "Deep work (Marketing Dollar)", type: "time", target: 120, unit: "min", linkedLongTermId: "wealth_1m_2026", impactWeight: 0.3, recurring: true, tags:["tag_wealth_1m"] },
+    { id: uid(), area: "Wealth", title: "Spend review", type: "checkbox", target: 1, unit: "done", linkedLongTermId: "wealth_credit", impactWeight: 0.2, recurring: true, tags:["tag_credit"] },
+
+    { id: uid(), area: "Mental", title: "Landmark reflection", type: "checkbox", target: 1, unit: "done", linkedLongTermId: "mental_enth_ardent", impactWeight: 0.5, recurring: true, tags:[] },
+    { id: uid(), area: "Mental", title: "Avoid laziness trigger", type: "select", options: ["did it","slipped"], target: "did it", unit: "", linkedLongTermId: "mental_enth_ardent", impactWeight: 0.5, recurring: true, tags:[] },
+
+    { id: uid(), area: "Relationships", title: "Family check-in", type: "checkbox", target: 1, unit: "done", linkedLongTermId: "rel_strong_circle", impactWeight: 0.6, recurring: true, tags:[] },
+    { id: uid(), area: "Relationships", title: "Friends time / message", type: "checkbox", target: 1, unit: "done", linkedLongTermId: "rel_strong_circle", impactWeight: 0.4, recurring: true, tags:[] },
+  ],
+  daily: { [todayKey()]: {} }, // habitId -> value per day
+  shortGoals: [
+    { id: uid(), area: "Wealth", title: "Close 3 clients", deadline: "2025-10-31", linkedLongTermId: "wealth_1m_2026", progress: 0, tags:["tag_wealth_1m"] },
+    { id: uid(), area: "Health", title: "Avg 600 kcal/day burn", deadline: "2025-09-30", linkedLongTermId: "health_bf13", progress: 0, tags:["tag_bf13"] },
+  ],
+  longGoals: [
+    {
+      id: "health_bf13", area: "Health", title: "Cut to 13% body fat (from ~20%)", deadline: "2025-12-31",
+      description: "Keep muscle, improve sleep, diet discipline.", tags:["tag_bf13"],
+      baseMetric: { name: "Body Fat %", start: 20, target: 13, current: 20 },
+      phases: [], weightsByHabitId: {},
+      milestones: [ { id: uid(), title: "18%", done:false }, { id: uid(), title: "16%", done:false }, { id: uid(), title: "14%", done:false }, { id: uid(), title: "13%", done:false } ],
+    },
+    {
+      id: "wealth_1m_2026", area: "Wealth", title: "$1M revenue by 2026", deadline: "2026-12-31",
+      description: "Marketing Dollar growth via IVF clinic clients.", tags:["tag_wealth_1m"],
+      baseMetric: { name: "ARR ($)", start: 0, target: 1000000, current: 0 },
+      phases: [], weightsByHabitId: {},
+      milestones: [ { id: uid(), title: "$250k", done:false }, { id: uid(), title: "$500k", done:false }, { id: uid(), title: "$750k", done:false }, { id: uid(), title: "$1M", done:false } ],
+    },
+    {
+      id: "wealth_credit", area: "Wealth", title: "Build credit health (limit $500/mo after clearing debt)", deadline: "2026-03-31",
+      description: "Credit score improvement via disciplined spend.", tags:["tag_credit"],
+      baseMetric: { name: "Utilization %", start: 30, target: 5, current: 30 },
+      phases: [], weightsByHabitId: {},
+      milestones: [ { id: uid(), title: "Debt cleared", done:false }, { id: uid(), title: "<10% utilization", done:false }, { id: uid(), title: "<5% utilization", done:false } ],
+    },
+    { id: "mental_enth_ardent", area: "Mental", title: "Be Enthusiastic & Ardent", deadline: "2025-12-31", description: "Operate from responsibility (Landmark).", phases: [], weightsByHabitId: {}, milestones: [ { id: uid(), title: "14-day streak", done:false }, { id: uid(), title: "30-day streak", done:false }, { id: uid(), title: "90-day streak", done:false } ], tags:[] },
+    { id: "rel_strong_circle", area: "Relationships", title: "Strong inner circle & boundaries", deadline: "2025-12-31", description: "Family & friends (Tejal, Diya, Krupa, Jay, sometimes Mishandeep)", phases: [], weightsByHabitId: {}, milestones: [ { id: uid(), title: "Weekly family calls (4 weeks)", done:false }, { id: uid(), title: "Monthly friend meetups (3 months)", done:false } ], tags:[] },
+
+    // Vault (very long term)
+    { id: "vault_visa", area: "Wealth", title: "Figure out long-term US visa path", deadline: "2027-12-31", description: "Sustained career + immigration strategy.", phases: [], weightsByHabitId: {}, milestones: [], tags:[] },
+    { id: "vault_ai_app", area: "Wealth", title: "Build AI Marketing App", deadline: "2027-06-30", description: "Own product for marketers.", phases: [], weightsByHabitId: {}, milestones: [], tags:[] },
+    { id: "vault_property", area: "Wealth", title: "Buy $1M property", deadline: "2030-12-31", description: "Long-term wealth asset.", phases: [], weightsByHabitId: {}, milestones: [], tags:[] },
+  ],
+  tasks: [
+    { id: uid(), area: "Health", title: "Derm care: ointment x2 + pill", deadline: "2025-08-23", completed: false, tags:["tag_bf13"] },
+    { id: uid(), area: "Health", title: "Cheek bulge: Friday appointment", deadline: "2025-08-22", completed: false, tags:[] },
+  ],
+  lastWeekKey: weekKey(new Date()),
+  weeklyScores: { Health: 0, Wealth: 0, Mental: 0, Relationships: 0 },
+  clientCalc: { target: 1000000, deadline: "2026-12-31", avgMRR: 2000, closeRatePct: 10, leadToMeetPct: 20, meetToClosePct: 20 },
+});
+
+/* -------------------- LOAD/SAVE --------------------- */
+function loadState(){ try{const raw=localStorage.getItem(STORAGE_KEY); if(!raw) return defaultState(); return {...defaultState(), ...JSON.parse(raw)};}catch{return defaultState();} }
+function saveState(s){ localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); }
+
+/* -------------------- CELEBRATION (neo award) --------------------- */
+function useCelebrations(){
+  const [awards,setAwards] = useState([]); // {id, text}
+  function celebrate(text="Nice!"){
+    const id = uid();
+    setAwards(a=>[...a,{id,text}]);
+    setTimeout(()=>setAwards(a=>a.filter(x=>x.id!==id)), 1400);
+  }
+  const UI = (
+    <div style={{ position:'fixed', inset:0, pointerEvents:'none', zIndex:5000 }}>
+      <AnimatePresence>
+        {awards.map(a=> (
+          <motion.div key={a.id}
+            initial={{ opacity:0, scale:0.6, y:40 }}
+            animate={{ opacity:1, scale:1, y:0 }}
+            exit={{ opacity:0, scale:0.6, y:-20 }}
+            transition={{ type:'spring', stiffness:220, damping:18 }}
+            style={{ position:'absolute', left:'50%', top:'20%', transform:'translateX(-50%)',
+              background:"linear-gradient(135deg, rgba(124,58,237,.9), rgba(6,182,212,.9))",
+              color:'#fff', padding:'14px 18px', borderRadius:16, boxShadow:'0 12px 40px rgba(0,0,0,.35)',
+              display:'flex', alignItems:'center', gap:10 }}>
+            <div style={{ position:'relative', width:28, height:28 }}>
+              <motion.div initial={{ scale:0 }} animate={{ scale:1.1 }} transition={{ duration:.4 }}
+                style={{ position:'absolute', inset:-8, borderRadius:999,
+                  background:'radial-gradient(closest-side, rgba(255,255,255,.35), transparent)' }} />
+              <CheckCircle2 size={28} />
+            </div>
+            <div style={{ fontWeight:800, letterSpacing:.2 }}>{a.text}</div>
+            <motion.div initial={{ x:0 }} animate={{ x:[0,6,-6,0] }} transition={{ duration:1.2, repeat:1 }}><Sparkles size={18}/></motion.div>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  );
+  return { celebrate, UI };
+}
+
+/* -------------------- PROGRESS --------------------- */
+function computeHabitProgressForDay(h, value){
+  if(h.type==="checkbox") return value ? 1 : 0;
+  if(h.type==="number") return clamp01((value||0)/(h.target||1));
+  if(h.type==="rating") return clamp01((value||0)/(h.target||5));
+  if(h.type==="time")   return clamp01((value||0)/(h.target||1));
+  if(h.type==="select") return value===(h.target??"") ? 1 : 0;
+  if(h.type==="text")   return value && String(value).length>0 ? 1 : 0;
+  return 0;
+}
+function weightedLongGoalProgress(state, lg){
+  const milestonePct = lg.milestones?.length ? lg.milestones.filter(m=>m.done).length/lg.milestones.length : 0;
+  const last7 = [...Array(7)].map((_,i)=>daysAgoKey(i));
+  const linked = state.habits.filter(h=>h.linkedLongTermId===lg.id);
+  const weightSum = linked.reduce((a,h)=>a+(h.impactWeight||0),0)||1;
+  const habitScore = linked.reduce((acc,h)=>{
+    const w = (h.impactWeight||0)/weightSum;
+    const avg = last7.map(k=>computeHabitProgressForDay(h,(state.daily[k]||{})[h.id])).reduce((a,b)=>a+b,0)/last7.length;
+    return acc + w*avg;
+  },0);
+  return clamp01(0.5*milestonePct + 0.5*habitScore);
+}
+function computeStreak(state){
+  let streak=0; for(let i=0;i<180;i++){ const k=daysAgoKey(i); const entries=state.daily[k]||{}; const hs=state.habits.map(h=>computeHabitProgressForDay(h, entries[h.id])); if(!hs.length) break; const avg=hs.reduce((a,b)=>a+b,0)/hs.length; if(avg>=0.6) streak++; else break; } return streak;
+}
+
+/* -------------------- FILTER HELPERS --------------------- */
+function visibleHabitsForToday(state, activeArea, selectedTag){
+  const day=todayKey(); const entries=state.daily[day]||{};
+  return state.habits
+    .filter(h=>(!activeArea || h.area===activeArea))
+    .filter(h=>(!selectedTag || (h.tags||[]).includes(selectedTag)))
+    .filter(h=> h.recurring || h.oneOffFor===day)
+    .filter(h=> computeHabitProgressForDay(h, entries[h.id]) < 1); // hide done
+}
+function completedHabitsToday(state){
+  const day=todayKey(); const entries=state.daily[day]||{};
+  return state.habits.filter(h=> (h.recurring || h.oneOffFor===day) && computeHabitProgressForDay(h, entries[h.id])>=1);
+}
+
+/* -------------------- SHARED UI --------------------- */
+const glassCard = (style={})=>({
+  background: "var(--glass)", border:'1px solid var(--border)', borderRadius:20, padding:16, boxShadow:'var(--shadow)', backdropFilter:'blur(12px)', ...style
+});
+const row = { border:'1px solid var(--border)', borderRadius:14, padding:12, background:'var(--glassLight)', backdropFilter:'blur(6px)' };
+const btnBase = { borderRadius:12, padding:"10px 14px", fontWeight:700, display:"inline-flex", alignItems:"center", gap:8, cursor:"pointer", border:"1px solid var(--border)" };
+const ghostBtn = (extra={})=>({ ...btnBase, background:'transparent', color:'var(--fg)', ...extra });
+const primaryBtn = (extra={})=>({ ...btnBase, background:'linear-gradient(135deg, var(--brand1), var(--brand2))', color:'#fff', border:'none', ...extra });
+
+function ProgressBar({ value }){ return (
+  <div style={{ width:'100%', height:10, borderRadius:999, background:'var(--glassLight)', border:'1px solid var(--border)' }}>
+    <div style={{ width: fmtPct(value), height:'100%', background:'linear-gradient(90deg, var(--brand2), var(--brand1))', borderRadius:999 }} />
+  </div>
+); }
+function Ring({ value, size=64, stroke=10 }){
+  const r=(size-stroke)/2, c=2*Math.PI*r, o=c*(1+ -clamp01(value));
+  return (
+    <svg width={size} height={size} style={{display:'block'}}>
+      <defs>
+        <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="var(--brand2)"/><stop offset="100%" stopColor="var(--brand1)"/>
+        </linearGradient>
+      </defs>
+      <circle cx={size/2} cy={size/2} r={r} stroke="var(--ringTrack)" strokeWidth={stroke} fill="none"/>
+      <circle cx={size/2} cy={size/2} r={r} stroke="url(#grad)" strokeWidth={stroke} fill="none"
+        strokeDasharray={c} strokeDashoffset={o} strokeLinecap="round"
+        transform={rotate(-90 ${size/2} ${size/2})} />
+      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" style={{fill:'var(--fg)', fontWeight:800, fontVariantNumeric:'tabular-nums'}}> {Math.round(clamp01(value)*100)}% </text>
+    </svg>
+  );
+}
+function Input({ value, onChange, placeholder, type="text", min }){
+  return (
+    <input value={value}
+      onChange={(e)=>onChange(type==="number" ? (e.target.value===''? '' : Number(e.target.value)) : e.target.value)}
+      placeholder={placeholder} type={type} min={min}
+      style={{ width:'100%', padding:'12px 14px', borderRadius:12, border:'1px solid var(--border)', background:'var(--glassLight)', color:'var(--fg)' }} />
+  );
+}
+function Select({ value, onChange, options }){
+  return (
+    <select value={value} onChange={(e)=>onChange(e.target.value)}
+      style={{ width:'100%', padding:'12px 14px', borderRadius:12, border:'1px solid var(--border)', background:'var(--glassLight)', color:'var(--fg)' }}>
+      {options.map(o=> <option key={o} value={o}>{o}</option>)}
+    </select>
+  );
+}
+function EditableText({ value, onChange, multiline=false, placeholder }){
+  const [edit,setEdit]=useState(false); const [temp,setTemp]=useState(value||"");
+  useEffect(()=>setTemp(value||""),[value]);
+  return edit ? (
+    multiline ? (
+      <textarea autoFocus value={temp} onChange={e=>setTemp(e.target.value)} onBlur={()=>{ setEdit(false); onChange(temp); }}
+        placeholder={placeholder} style={{ width:'100%', padding:10, borderRadius:12, border:'1px solid var(--border)', background:'var(--glassLight)', color:'var(--fg)', minHeight:90 }} />
+    ) : (
+      <input autoFocus value={temp} onChange={e=>setTemp(e.target.value)} onBlur={()=>{ setEdit(false); onChange(temp); }}
+        placeholder={placeholder} style={{ width:'100%', padding:10, borderRadius:12, border:'1px solid var(--border)', background:'var(--glassLight)', color:'var(--fg)' }} />
+    )
+  ) : (
+    <div onClick={()=>setEdit(true)} style={{ cursor:'text' }}>{value || <span style={{ opacity:.6 }}>{placeholder||'Click to edit'}</span>}</div>
+  );
+}
+function EditableDate({ value, onChange }){
+  const [edit,setEdit]=useState(false); const [temp,setTemp]=useState(value||todayKey());
+  useEffect(()=>setTemp(value||todayKey()),[value]);
+  return edit ? (
+    <input autoFocus type="date" value={temp} onChange={e=>setTemp(e.target.value)} onBlur={()=>{ setEdit(false); onChange(temp); }}
+      style={{ padding:8, borderRadius:10, border:'1px solid var(--border)', background:'var(--glassLight)', color:'var(--fg)' }} />
+  ) : (
+    <span onClick={()=>setEdit(true)} style={{ cursor:'pointer', textDecoration:'underline', color:'var(--fg)' }}>{value}</span>
+  );
+}
+
+/* -------------------- TOASTS --------------------- */
+function useToasts(){
+  const [toasts, setToasts] = useState([]);
+  function pushToast(msg){ const id=uid(); setToasts(ts=>[...ts,{id,msg}]); setTimeout(()=>dismiss(id), 4200); }
+  function dismiss(id){ setToasts(ts=>ts.filter(t=>t.id!==id)); }
+  const UI = (
+    <div style={{ position:'fixed', right:16, bottom:16, display:'grid', gap:10, zIndex:2000 }}>
+      <AnimatePresence>
+        {toasts.map(t=> (
+          <motion.div key={t.id} initial={{opacity:0, y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,y:10}}
+            style={{ ...glassCard({ padding:12 }), display:'flex', alignItems:'center', gap:8, maxWidth:420 }}>
+            <Sparkles size={16} color={"#ffd166"} />
+            <div style={{ fontSize:14 }}>{t.msg}</div>
+            <button onClick={()=>dismiss(t.id)} style={ghostBtn({ marginLeft:'auto' })}>Close</button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  );
+  return { pushToast, UI };
+}
+
+/* -------------------- APP --------------------- */
+export default function App(){
+  const [state, setState] = useState(loadState);
+  const [navTab, setNavTab] = useState("Dashboard"); // Dashboard | MindMap | Wizard | ClientCalc | AI | Settings
+  const [areaFilter, setAreaFilter] = useState("All"); // All | Health | Wealth | Mental | Relationships
+  const [selectedTag, setSelectedTag] = useState(null); // tagId or null
+  const [openSheet, setOpenSheet] = useState(false);
+  const [showTodayLog, setShowTodayLog] = useState(false);
+  const [notifGranted, setNotifGranted] = useState(typeof Notification!=="undefined" && Notification.permission==='granted');
+  const { pushToast, UI:ToastUI } = useToasts();
+  const { celebrate, UI:AwardUI } = useCelebrations();
+
+  // Inject theme CSS
+  useEffect(()=>{ const style=document.createElement('style'); style.innerHTML=THEME_CSS; document.head.appendChild(style); return ()=>{ try{document.head.removeChild(style);}catch{} } },[]);
+
+  // Theme: light/dark/auto
+  useEffect(()=>{
+    if(state.theme==='auto'){
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const apply = () => document.documentElement.setAttribute('data-theme', mq.matches ? 'dark' : 'light');
+      apply(); mq.addEventListener('change', apply); return ()=>mq.removeEventListener('change', apply);
+    } else {
+      document.documentElement.setAttribute('data-theme', state.theme);
+    }
+  },[state.theme]);
+
+  useEffect(()=>saveState(state),[state]);
+
+  // Weekly auto reset
+  useEffect(()=>{ const wk = weekKey(new Date()); if(wk!==state.lastWeekKey){ const sc=computeWeeklyScores(state); setState(s=>({...s, weeklyScores:sc, lastWeekKey:wk })); } },[]);
+
+  // Due task notification (session only)
+  useEffect(()=>{
+    if(!notifGranted || typeof Notification==="undefined") return;
+    const now = new Date();
+    const soon = state.tasks.filter(t=>!t.completed && t.deadline && new Date(t.deadline)-now < 1000*60*60*4 && new Date(t.deadline)-now>0);
+    soon.forEach(t=> setTimeout(()=> new Notification("Upcoming task", { body: ${t.area}: ${t.title} due ${t.deadline} }), 600));
+  },[state.tasks, notifGranted]);
+
+  // Sunday nudge
+  useEffect(()=>{
+    const d=new Date(); const isSunday=d.getDay()===0; if(!isSunday) return;
+    const goals = state.longGoals.filter(g=>g.id==='health_bf13' || g.id==='wealth_1m_2026');
+    goals.forEach(g=>{ const p=weightedLongGoalProgress(state,g); const now=new Date(); const end=new Date(g.deadline); const monthsLeft=Math.max(1, monthsBetween(now,end)); const estMonths = p>0 ? Math.round((1-p)*monthsLeft) : monthsLeft+6; const msg = p>0 ? ${g.title}: ~${estMonths} more months at current pace. : ${g.title}: no signal yet — add one small daily habit.; pushToast(msg); });
+  },[]);
+
+  function setDaily(habitId, value){ setState(s=>{ const day=todayKey(); const next={...s.daily}; next[day] = { ...(next[day]||{}), [habitId]: value }; return { ...s, daily: next }; }); }
+
+  // Helpers to ensure tag exists (create anywhere)
+  function ensureTagId(name, color='#60A5FA'){
+    const n = name.trim();
+    if(!n) return null;
+    const found = state.tags.find(x=>x.name.toLowerCase()===n.toLowerCase());
+    if(found) return found.id;
+    const t = { id:uid(), name:n, color };
+    setState(s=>({ ...s, tags:[...s.tags, t] }));
+    return t.id;
+  }
+
+  // CRUD helpers
+  function addHabit(area){ setState(s=>({ ...s, habits:[{ id:uid(), area, title:'New habit', type:'checkbox', target:1, unit:'done', recurring:true, tags:[] }, ...s.habits ] })); }
+  function addTodayCheckin(area){ const h = { id:uid(), area, title:'One-off check-in', type:'checkbox', target:1, unit:'done', recurring:false, oneOffFor: todayKey(), tags:[] }; setState(s=>({ ...s, habits:[h, ...s.habits] })); }
+  function editHabit(id, patch){ setState(s=>({ ...s, habits: s.habits.map(h=> h.id===id? { ...h, ...patch } : h ) })); }
+  function deleteHabit(id){ setState(s=>({ ...s, habits: s.habits.filter(h=>h.id!==id) })); }
+
+  function addTask(area){ setState(s=>({ ...s, tasks:[{ id:uid(), area, title:'New task', deadline:todayKey(), completed:false, tags:[], linkedShortTermId:'', linkedLongTermId:'' }, ...s.tasks ] })); }
+  function toggleTask(id){ setState(s=>({ ...s, tasks: s.tasks.map(t=> t.id===id ? { ...t, completed: !t.completed } : t ) })); celebrate("Task completed"); }
+  function editTask(id, patch){ setState(s=>({ ...s, tasks: s.tasks.map(t=> t.id===id ? { ...t, ...patch } : t ) })); }
+  function deleteTask(id){ setState(s=>({ ...s, tasks: s.tasks.filter(t=>t.id!==id) })); }
+
+  function addShortGoal(area){ setState(s=>({ ...s, shortGoals:[{ id:uid(), area, title:'New short-term goal', deadline:todayKey(), linkedLongTermId:'', progress:0, tags:[] }, ...s.shortGoals ] })); }
+  function editShortGoal(id, patch){ setState(s=>({ ...s, shortGoals: s.shortGoals.map(g=> g.id===id ? { ...g, ...patch } : g ) })); }
+  function deleteShortGoal(id){ setState(s=>({ ...s, shortGoals: s.shortGoals.filter(g=>g.id!==id) })); }
+
+  function addLongGoal(area){ setState(s=>({ ...s, longGoals:[{ id:uid(), area, title:'New long-term goal', deadline:todayKey(), description:'', phases:[], weightsByHabitId:{}, milestones:[], tags:[] }, ...s.longGoals ] })); }
+  function editLongGoal(id, patch){ setState(s=>({ ...s, longGoals: s.longGoals.map(g=> g.id===id ? { ...g, ...patch } : g ) })); }
+  function deleteLongGoal(id){ setState(s=>({ ...s, longGoals: s.longGoals.filter(g=>g.id!==id) })); }
+  function toggleMilestone(goalId, milestoneId){ setState(s=>({ ...s, longGoals: s.longGoals.map(g=> g.id===goalId ? { ...g, milestones: g.milestones.map(m=> m.id===milestoneId ? { ...m, done: !m.done } : m) } : g ) })); celebrate("Milestone unlocked"); }
+
+  // Tag management for Settings page
+  function addTag(name, color){ const t={ id:uid(), name, color }; setState(s=>({ ...s, tags:[...s.tags, t] })); return t; }
+  function renameTag(id, name){ setState(s=>({ ...s, tags: s.tags.map(t=> t.id===id? { ...t, name } : t ) })); }
+  function recolorTag(id, color){ setState(s=>({ ...s, tags: s.tags.map(t=> t.id===id? { ...t, color } : t ) })); }
+  function deleteTag(id){ setState(s=>({ ...s, tags: s.tags.filter(t=>t.id!==id),
+    tasks: s.tasks.map(x=> ({...x, tags:(x.tags||[]).filter(tid=>tid!==id)})),
+    habits: s.habits.map(x=> ({...x, tags:(x.tags||[]).filter(tid=>tid!==id)})),
+    shortGoals: s.shortGoals.map(x=> ({...x, tags:(x.tags||[]).filter(tid=>tid!==id)})),
+    longGoals: s.longGoals.map(x=> ({...x, tags:(x.tags||[]).filter(tid=>tid!==id)})),
+  })); }
+
+  const activeArea = areaFilter==='All' ? null : areaFilter;
+
+  const streak = computeStreak(state);
+  const avgWeekly = (state.weeklyScores.Health + state.weeklyScores.Wealth + state.weeklyScores.Mental + state.weeklyScores.Relationships)/4;
+  const nextDue = state.tasks.find(t=>!t.completed)?.title || '—';
+
+  // Self-tests (runtime)
+  useEffect(()=>{
+    try{
+      if(typeof MindMap !== 'function') console.warn('MindMap missing');
+      state.longGoals.forEach(g=>{
+        const v=weightedLongGoalProgress(state,g); if(!(v>=0 && v<=1)) console.warn('Progress out of bounds for', g.id, v);
+      });
+    } catch(e){ console.warn('Self-test failed', e); }
+  },[]);
+
+  return (
+    <div style={{ display:'grid', gridTemplateColumns:'280px 1fr', minHeight:'100vh' }}>
+      <Sidebar tab={navTab} setTab={setNavTab} theme={state.theme} setTheme={(theme)=>setState(s=>({...s, theme }))} />
+
+      <main style={{ padding:20, maxWidth:1280, margin:'0 auto', width:'100%', display:'grid', gap:16 }}>
+        {/* KPI Strip */}
+        <section style={{ ...glassCard() }}>
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:16, alignItems:'center' }}>
+            <KPI label="Habits Done" value={${Object.values(state.daily[todayKey()]||{}).filter(Boolean).length}} icon={<Activity size={16} />} />
+            <div style={{ display:'flex', alignItems:'center', gap:12 }}>
+              <Ring value={avgWeekly||0} size={64} />
+              <div>
+                <div style={{ fontSize:12, opacity:.8 }}>Weekly Avg</div>
+                <div style={{ fontSize:20, fontWeight:800 }}>{fmtPct(avgWeekly||0)}</div>
+              </div>
+            </div>
+            <KPI label="Next Due" value={nextDue} icon={<ListChecks size={16} />} />
+            <KPI label="Streak" value={${streak}d} icon={<TrendingUp size={16} />} />
+            <div style={{ display:'flex', gap:8, justifyContent:'flex-end' }}>
+              <button onClick={()=>setOpenSheet(true)} style={primaryBtn({ padding:'12px 16px', borderRadius:14 })}><Plus size={18} /> Quick Add</button>
+            </div>
+          </div>
+        </section>
+
+        {/* Area + Tag Filters */}
+        <section style={{ ...glassCard() }}>
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+            <div style={{ fontWeight:900, fontFamily:'Space Grotesk', letterSpacing:.3 }}>Filters</div>
+            <div style={{ display:'flex', gap:8 }}>
+              {["All","Health","Wealth","Mental","Relationships"].map(a=> (
+                <button key={a} onClick={()=>setAreaFilter(a)} style={{ ...ghostBtn(), background: areaFilter===a ? 'linear-gradient(135deg, var(--brand2), var(--brand1))' : 'transparent', color: areaFilter===a?'#fff':'var(--fg)' }}>{a}</button>
+              ))}
+            </div>
+          </div>
+          <div style={{ marginTop:10, display:'flex', gap:8, flexWrap:'wrap' }}>
+            <button onClick={()=>setSelectedTag(null)} style={{ ...ghostBtn(), background: selectedTag? 'transparent' : 'linear-gradient(135deg, var(--brand1), var(--brand2))', color: selectedTag? 'var(--fg)' : '#fff' }}>All tags</button>
+            {state.tags.map(t=> (
+              <button key={t.id} onClick={()=>setSelectedTag(t.id)} style={{ ...btnBase, borderRadius:999, padding:'6px 10px', borderColor: selectedTag===t.id? t.color : 'var(--border)', background: selectedTag===t.id? t.color : 'transparent', color: selectedTag===t.id? '#fff' : t.color }}>#{t.name}</button>
+            ))}
+          </div>
+        </section>
+
+        {navTab==='Dashboard' && (
+          <Dashboard
+            state={state}
+            activeArea={activeArea}
+            selectedTag={selectedTag}
+            setDaily={setDaily}
+            pushToast={pushToast}
+            celebrate={celebrate}
+            ensureTagId={ensureTagId}
+            addHabit={addHabit} addTodayCheckin={addTodayCheckin} deleteHabit={deleteHabit} editHabit={editHabit}
+            addTask={addTask} toggleTask={toggleTask} deleteTask={deleteTask} editTask={editTask}
+            addShortGoal={addShortGoal} deleteShortGoal={deleteShortGoal} editShortGoal={editShortGoal}
+            addLongGoal={addLongGoal} deleteLongGoal={deleteLongGoal} editLongGoal={editLongGoal}
+            toggleMilestone={toggleMilestone}
+            openTodayLog={()=>setShowTodayLog(true)}
+          />
+        )}
+        {navTab==='MindMap' && <MindMap state={state} />}
+        {navTab==='Wizard' && <Wizard state={state} setState={setState} pushToast={pushToast} celebrate={celebrate} />}
+        {navTab==='ClientCalc' && <ClientCalcPage state={state} setState={setState} />}
+        {navTab==='AI' && <AISearch pushToast={pushToast} />}
+        {navTab==='Settings' && <Settings state={state} setState={setState} notifGranted={notifGranted} onEnableNotif={async()=>{ try{ const perm=await Notification.requestPermission(); setNotifGranted(perm==='granted'); }catch{} }} renameTag={renameTag} recolorTag={recolorTag} deleteTag={deleteTag} addTag={addTag} />}
+
+        <WeeklyScores state={state} />
+      </main>
+
+      <QuickAddSheet open={openSheet} onClose={()=>setOpenSheet(false)} state={state} setState={setState} />
+      <TodayLog open={showTodayLog} onClose={()=>setShowTodayLog(false)} state={state} setDaily={setDaily} />
+
+      {ToastUI}
+      {AwardUI}
+    </div>
+  );
+}
+
+function KPI({ label, value, icon }){
+  return (
+    <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
+      <div style={{ display:'flex', alignItems:'center', gap:8, fontSize:12, opacity:.8 }}>{icon}{label}</div>
+      <div style={{ fontSize:28, fontWeight:900, fontVariantNumeric:'tabular-nums' }}>{value}</div>
+    </div>
+  );
+}
+
+function Sidebar({ tab, setTab, theme, setTheme }){
+  return (
+    <aside style={{ padding:16, borderRight:'1px solid var(--border)', position:'sticky', top:0, height:'100vh', backdropFilter:'blur(8px)' }}>
+      <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:16 }}>
+        <div style={{ width:10, height:10, borderRadius:999, background:'linear-gradient(45deg, var(--brand2), var(--brand1))', boxShadow:'0 0 12px #7C3AED' }} />
+        <div style={{ fontWeight:900, fontSize:18, fontFamily:'Space Grotesk' }}>Vineeth Life OS</div>
+      </div>
+      <nav style={{ display:'grid', gap:8 }}>
+        <NavBtn active={tab==='Dashboard'} onClick={()=>setTab('Dashboard')} icon={<LayoutDashboard size={16} />}>Dashboard</NavBtn>
+        <NavBtn active={tab==='MindMap'} onClick={()=>setTab('MindMap')} icon={<MapIcon size={16} />}>Mind Map</NavBtn>
+        <NavBtn active={tab==='Wizard'} onClick={()=>setTab('Wizard')} icon={<Zap size={16} />}>Wizard</NavBtn>
+        <NavBtn active={tab==='ClientCalc'} onClick={()=>setTab('ClientCalc')} icon={<TrendingUp size={16} />}>Client Calc</NavBtn>
+        <NavBtn active={tab==='AI'} onClick={()=>setTab('AI')} icon={<Search size={16} />}>AI Search</NavBtn>
+        <NavBtn active={tab==='Settings'} onClick={()=>setTab('Settings')} icon={<Cog size={16} />}>Settings</NavBtn>
+      </nav>
+      <div style={{ height:1, background:'var(--border)', margin:'16px 0' }} />
+      <div style={{ display:'grid', gap:8 }}>
+        <div style={{ fontSize:12, opacity:.8 }}>Theme</div>
+        <div style={{ display:'grid', gap:8 }}>
+          <button onClick={()=>setTheme('light')} style={ghostBtn({ background: theme==='light'? 'linear-gradient(135deg, var(--brand2), var(--brand1))':'transparent', color: theme==='light'?'#fff':'var(--fg)' })}><Sun size={16}/> Light</button>
+          <button onClick={()=>setTheme('dark')} style={ghostBtn({ background: theme==='dark'? 'linear-gradient(135deg, var(--brand2), var(--brand1))':'transparent', color: theme==='dark'?'#fff':'var(--fg)' })}><Moon size={16}/> Dark</button>
+          <button onClick={()=>setTheme('auto')} style={ghostBtn({ background: theme==='auto'? 'linear-gradient(135deg, var(--brand2), var(--brand1))':'transparent', color: theme==='auto'?'#fff':'var(--fg)' })}><Sparkles size={16}/> Auto</button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+function NavBtn({ active, onClick, children, icon }){
+  return (
+    <button onClick={onClick} style={{ ...ghostBtn({ justifyContent:'flex-start' }), borderColor: active? 'var(--brand1)' : 'var(--border)', fontWeight: active? 800:700, background: active? 'linear-gradient(135deg, var(--brand1), var(--brand2))':'transparent', color: active? '#fff':'var(--fg)' }}>
+      {icon}{children}
+      {active && <ChevronRight size={16} style={{ marginLeft:'auto' }} />}
+    </button>
+  );
+}
+
+/* -------------------- TODAY LOG --------------------- */
+function TodayLog({ open, onClose, state, setDaily }){
+  const day=todayKey();
+  const done=completedHabitsToday(state);
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={onClose}
+            style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.4)', zIndex:3000 }} />
+          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1,y:0}} exit={{opacity:0,y:20}}
+            style={{ position:'fixed', inset:'10% 10% auto 10%', margin:'auto', zIndex:4000, ...glassCard({ padding:20 }) }}>
+            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+              <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>Today Log — {day}</div>
+              <button onClick={onClose} style={ghostBtn()}><X size={16}/> Close</button>
+            </div>
+            <div style={{ height:1, background:'var(--border)', margin:'12px 0' }} />
+            {done.length? (
+              <div style={{ display:'grid', gap:8 }}>
+                {done.map(h=> (
+                  <div key={h.id} style={row}>
+                    <div style={{ fontWeight:700 }}>{h.title}</div>
+                    <div style={{ fontSize:12, opacity:.8 }}>{h.area} {(h.tags||[]).map(tid=> <span key={tid} style={{ marginLeft:6, padding:'2px 8px', borderRadius:999, border:'1px solid var(--border)', opacity:.9 }}>#{state.tags.find(t=>t.id===tid)?.name}</span>)}</div>
+                    <button onClick={()=>{ setDaily(h.id, null); }} style={ghostBtn({ marginTop:8 })}>Undo</button>
+                  </div>
+                ))}
+              </div>
+            ) : <div style={{ opacity:.8 }}>No completed items yet.</div>}
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/* -------------------- DASHBOARD --------------------- */
+function Dashboard({
+  state, activeArea, selectedTag, setDaily, pushToast, celebrate, ensureTagId,
+  addHabit, addTodayCheckin, deleteHabit, editHabit,
+  addTask, toggleTask, deleteTask, editTask,
+  addShortGoal, deleteShortGoal, editShortGoal,
+  addLongGoal, deleteLongGoal, editLongGoal,
+  toggleMilestone, openTodayLog
+}){
+  const day = todayKey();
+  const entries = state.daily[day] || {};
+  const list = visibleHabitsForToday(state, activeArea, selectedTag);
+
+  return (
+    <div style={{ display:'grid', gap:16 }}>
+      {/* Daily Check-in */}
+      <section style={{ ...glassCard() }}>
+        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:8 }}>
+          <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>Daily Check-in — {day}</div>
+          <div style={{ display:'flex', gap:8 }}>
+            {activeArea && <button onClick={()=>addTodayCheckin(activeArea)} style={primaryBtn()}><Plus size={16}/> Add Check-in Item</button>}
+            <button onClick={openTodayLog} style={ghostBtn()}><ListChecks size={16}/> View Today Log</button>
+          </div>
+        </div>
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(2, minmax(0,1fr))', gap:10 }}>
+          {list.map(h=> (
+            <motion.div key={h.id} whileHover={{ y:-2 }} style={row}>
+              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:6 }}>
+                <div>
+                  <EditableText value={h.title} onChange={(v)=>editHabit(h.id,{ title:v })} />
+                  <div style={{ fontSize:12, opacity:.85 }}>{h.area}{h.unit?  • target ${h.target} ${h.unit}: ''}</div>
+                  <div style={{ display:'flex', gap:6, flexWrap:'wrap', marginTop:6 }}>
+                    {(h.tags||[]).map(tid=> <span key={tid} style={{ padding:'2px 8px', borderRadius:999, border:'1px solid var(--border)', opacity:.9 }}>#{state.tags.find(t=>t.id===tid)?.name}</span>)}
+                  </div>
+                </div>
+                <button onClick={()=>deleteHabit(h.id)} style={{ fontSize:12, color:'#fff', textDecoration:'underline' }}>Delete</button>
+              </div>
+              <HabitInput h={h} value={entries[h.id]} onChange={(v)=>{ setDaily(h.id,v); const p=computeHabitProgressForDay(h,v); if(p<1){ if(h.type==='number'||h.type==='time'||h.type==='select'){ const shortfall = h.type==='select' ? (v===h.target?0:1) : Math.max(0,(h.target||0)-(v||0)); if(shortfall>0) pushToast(opportunityCostText(h, shortfall, state.clientCalc)); } } else { celebrate('Great job'); } }} />
+              <div style={{ marginTop:8 }}><ProgressBar value={computeHabitProgressForDay(h, entries[h.id])} /></div>
+              <div style={{ marginTop:6, fontSize:12 }}>
+                <span style={{ opacity:.85 }}>Linked: </span>
+                <Select value={h.linkedLongTermId||''} onChange={(v)=>editHabit(h.id,{ linkedLongTermId:v })} options={["", ...state.longGoals.map(g=>g.id)]} />
+              </div>
+            </motion.div>
+          ))}
+        </div>
+        {list.length===0 && <div style={{ marginTop:8, opacity:.85 }}>Nothing pending for {activeArea||'today'}. Nice! ✨</div>}
+      </section>
+
+      {/* Area Overview (filtered) */}
+      {activeArea && (
+        <section style={glassCard()}>
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:8 }}>
+            <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>{activeArea} Overview</div>
+            <div style={{ display:'flex', gap:8 }}>
+              <button onClick={()=>addLongGoal(activeArea)} style={primaryBtn()}><Plus size={16}/> Long Goal</button>
+              <button onClick={()=>addShortGoal(activeArea)} style={primaryBtn()}><Plus size={16}/> Short Goal</button>
+              <button onClick={()=>addTask(activeArea)} style={ghostBtn()}><Plus size={16}/> Task</button>
+            </div>
+          </div>
+          <AreaOverview area={activeArea} state={state}
+            ensureTagId={ensureTagId}
+            deleteLongGoal={deleteLongGoal} editLongGoal={editLongGoal}
+            addShortGoal={addShortGoal} deleteShortGoal={deleteShortGoal} editShortGoal={editShortGoal}
+            editTask={editTask}
+          />
+        </section>
+      )}
+
+      {/* Tasks */}
+      <section style={glassCard()}>
+        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+          <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>Tasks</div>
+          <button onClick={()=> activeArea ? addTask(activeArea) : addTask('Wealth')} style={primaryBtn()}><Plus size={16}/> Add Task</button>
+        </div>
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(2, minmax(0,1fr))', gap:10, marginTop:8 }}>
+          {state.tasks.filter(t=>(!activeArea || t.area===activeArea) && (!selectedTag || (t.tags||[]).includes(selectedTag))).map(t=> (
+            <div key={t.id} style={{ ...row, display:'grid', gap:8 }}>
+              <EditableText value={t.title} onChange={(v)=>editTask(t.id,{ title:v })} />
+              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
+                <div style={{ fontSize:12, opacity:.85 }}>Due <EditableDate value={t.deadline} onChange={(v)=>editTask(t.id,{ deadline:v })} /></div>
+                <div style={{ fontSize:12, display:'flex', gap:6, alignItems:'center' }}>
+                  <span style={{ opacity:.85 }}>Link</span>
+                  <Select value={t.linkedShortTermId||''} onChange={v=>editTask(t.id,{ linkedShortTermId:v })} options={["", ...state.shortGoals.map(s=>s.id)]} />
+                  <Select value={t.linkedLongTermId||''} onChange={v=>editTask(t.id,{ linkedLongTermId:v })} options={["", ...state.longGoals.map(g=>g.id)]} />
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize:12, opacity:.85, marginBottom:6 }}>Tags</div>
+                <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
+                  {(t.tags||[]).map(tid=> <span key={tid} style={{ padding:'2px 8px', borderRadius:999, border:'1px solid var(--border)' }}>#{state.tags.find(x=>x.id===tid)?.name}</span>)}
+                </div>
+                <div style={{ display:'flex', gap:6, marginTop:6 }}>
+                  <input placeholder="Add tag name" onKeyDown={(e)=>{ if(e.key==='Enter'){ const name=e.currentTarget.value.trim(); if(!name) return; const id = ensureTagId(name); editTask(t.id,{ tags:[...(t.tags||[]), id] }); e.currentTarget.value=''; } }} style={{ flex:1, padding:'8px 10px', borderRadius:10, border:'1px solid var(--border)', background:'transparent', color:'var(--fg)' }} />
+                </div>
+              </div>
+              <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+                <div style={{ fontSize:12, opacity:.8 }}>{t.area}</div>
+                <div style={{ display:'flex', gap:8 }}>
+                  <button onClick={()=>toggleTask(t.id)} style={ t.completed ? primaryBtn() : ghostBtn() }>{t.completed ? <Sparkles size={16}/> : <CheckCircle2 size={16}/>} {t.completed? 'Done' : 'Mark done'}</button>
+                  <button onClick={()=>deleteTask(t.id)} style={{ ...ghostBtn(), background:'transparent', textDecoration:'underline' }}>Delete</button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Long-term progress (auto-updates) */}
+      <section style={glassCard()}>
+        <div style={{ fontWeight:900, marginBottom:8, fontFamily:'Space Grotesk' }}>Long-Term Goal Progress</div>
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(2, minmax(0,1fr))', gap:10 }}>
+          {state.longGoals.filter(g=>(!activeArea || g.area===activeArea) && (!selectedTag || (g.tags||[]).includes(selectedTag))).map(lg => {
+            const p = weightedLongGoalProgress(state, lg);
+            return (
+              <div key={lg.id} style={row}>
+                <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+                  <div style={{ flex:1, marginRight:12 }}>
+                    <EditableText value={lg.title} onChange={(v)=>editLongGoal(lg.id,{ title:v })} />
+                    <div style={{ fontSize:12, opacity:.8 }}>{lg.area} • Deadline <EditableDate value={lg.deadline} onChange={(v)=>editLongGoal(lg.id,{ deadline:v })} /></div>
+                    <div style={{ display:'flex', gap:6, flexWrap:'wrap', marginTop:6 }}>
+                      {(lg.tags||[]).map(tid=> <span key={tid} style={{ padding:'2px 8px', borderRadius:999, border:'1px solid var(--border)' }}>#{state.tags.find(t=>t.id===tid)?.name}</span>)}
+                    </div>
+                  </div>
+                  <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                    <div style={{ width:56 }}><Ring value={p} size={56} stroke={10} /></div>
+                    <div style={{ fontSize:12, border:'1px solid var(--border)', padding:'2px 8px', borderRadius:999 }}>{fmtPct(p)}</div>
+                  </div>
+                </div>
+                <div style={{ marginTop:6 }}>
+                  <EditableText value={lg.description} onChange={(v)=>editLongGoal(lg.id,{ description:v })} multiline placeholder="Add a description" />
+                </div>
+                <div style={{ marginTop:8 }}><ProgressBar value={p} /></div>
+                <div style={{ marginTop:8, fontSize:13, fontWeight:700 }}>Milestones</div>
+                <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginTop:6 }}>
+                  {(lg.milestones||[]).map(m => (
+                    <button key={m.id} onClick={()=>toggleMilestone(lg.id, m.id)}
+                      style={{ padding:'6px 10px', borderRadius:999, border:'1px solid var(--border)', background: m.done? 'linear-gradient(135deg, var(--brand1), var(--brand2))' : 'transparent', color: m.done? '#fff' : 'var(--fg)' }}>
+                      {m.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function HabitInput({ h, value, onChange }){
+  if(h.type==='checkbox'){
+    const checked=!!value; return (
+      <label style={{ display:'flex', alignItems:'center', gap:8, cursor:'pointer' }}>
+        <input type="checkbox" checked={checked} onChange={e=>onChange(e.target.checked)} style={{ width:18, height:18 }} />
+        <span style={{ fontSize:14 }}>Done</span>
+      </label>
+    );
+  }
+  if(h.type==='number'){
+    return (
+      <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+        <Input type="number" value={value??''} onChange={onChange} placeholder={Enter ${h.unit||'value'}} min={0} />
+        <span style={{ fontSize:12, opacity:.85 }}>{h.unit}</span>
+      </div>
+    );
+  }
+  if(h.type==='rating'){
+    const rating=Number(value||0);
+    return (
+      <div style={{ display:'flex', gap:6 }}>
+        {[1,2,3,4,5].map(r=> (
+          <button key={r} onClick={()=>onChange(r)} style={{ width:32, height:32, borderRadius:10, border:'1px solid var(--border)', background: rating>=r ? 'linear-gradient(135deg, var(--brand1), var(--brand2))' : 'transparent', color: rating>=r ? '#fff' : 'var(--fg)' }}>{r}</button>
+        ))}
+      </div>
+    );
+  }
+  if(h.type==='time'){
+    return (
+      <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+        <Input type="number" value={value??''} onChange={onChange} placeholder="Minutes" min={0} />
+        <span style={{ fontSize:12, opacity:.85 }}>min</span>
+      </div>
+    );
+  }
+  if(h.type==='select'){
+    const opts=h.options||['yes','no']; return <Select value={value??''} onChange={onChange} options={["", ...opts]} />;
+  }
+  return <Input value={value??''} onChange={onChange} placeholder="Write a note" />;
+}
+
+function AreaOverview({ area, state, ensureTagId, deleteLongGoal, editLongGoal, addShortGoal, deleteShortGoal, editShortGoal }){
+  const longGoals = state.longGoals.filter(g=>g.area===area);
+  const shortGoals = state.shortGoals.filter(g=>g.area===area);
+
+  return (
+    <div style={{ display:'grid', gridTemplateColumns:'repeat(2, minmax(0,1fr))', gap:10 }}>
+      <div style={{ display:'grid', gap:8 }}>
+        <div style={{ fontWeight:800, opacity:.95, fontFamily:'Space Grotesk' }}>Long-term goals</div>
+        {longGoals.map(g=> (
+          <div key={g.id} style={row}>
+            <EditableText value={g.title} onChange={(v)=>editLongGoal(g.id,{ title:v })} />
+            <div style={{ fontSize:12, opacity:.85 }}>Deadline <EditableDate value={g.deadline} onChange={(v)=>editLongGoal(g.id,{ deadline:v })} /></div>
+            <div style={{ marginTop:6 }}>
+              <EditableText value={g.description} onChange={(v)=>editLongGoal(g.id,{ description:v })} multiline placeholder="Add a description" />
+            </div>
+            <div style={{ marginTop:6 }}>
+              <div style={{ fontSize:12, opacity:.85, marginBottom:4 }}>Tags</div>
+              <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
+                {(g.tags||[]).map(tid=> <span key={tid} style={{ padding:'2px 8px', borderRadius:999, border:'1px solid var(--border)' }}>#{state.tags.find(t=>t.id===tid)?.name}</span>)}
+              </div>
+              <input placeholder="Add tag name" onKeyDown={(e)=>{ if(e.key==='Enter'){ const name=e.currentTarget.value.trim(); if(!name) return; const id = ensureTagId(name); editLongGoal(g.id,{ tags:[...(g.tags||[]), id] }); e.currentTarget.value=''; } }} style={{ width:'100%', padding:'8px 10px', borderRadius:10, border:'1px solid var(--border)', background:'transparent', color:'var(--fg)', marginTop:6 }} />
+            </div>
+            <div style={{ display:'flex', gap:8, marginTop:8 }}>
+              <button onClick={()=>deleteLongGoal(g.id)} style={{ ...ghostBtn(), textDecoration:'underline' }}>Delete</button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display:'grid', gap:8 }}>
+        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+          <div style={{ fontWeight:800, opacity:.95, fontFamily:'Space Grotesk' }}>Short-term goals</div>
+          <div style={{ fontSize:12, opacity:.8 }}>Link to long-term & tag them to connect tasks.</div>
+        </div>
+        {shortGoals.map(g=> (
+          <div key={g.id} style={row}>
+            <EditableText value={g.title} onChange={(v)=>editShortGoal(g.id,{ title:v })} />
+            <div style={{ fontSize:12, opacity:.85 }}>Deadline <EditableDate value={g.deadline} onChange={(v)=>editShortGoal(g.id,{ deadline:v })} /></div>
+            <div style={{ marginTop:6, display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
+              <div>
+                <div style={{ fontSize:12, opacity:.85, marginBottom:4 }}>Linked long-term</div>
+                <Select value={g.linkedLongTermId||''} onChange={(v)=>editShortGoal(g.id,{ linkedLongTermId:v })} options={["", ...state.longGoals.map(x=>x.id)]} />
+              </div>
+              <div>
+                <div style={{ fontSize:12, opacity:.85, marginBottom:4 }}>Tags</div>
+                <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
+                  {(g.tags||[]).map(tid=> <span key={tid} style={{ padding:'2px 8px', borderRadius:999, border:'1px solid var(--border)' }}>#{state.tags.find(t=>t.id===tid)?.name}</span>)}
+                </div>
+                <input placeholder="Add tag name" onKeyDown={(e)=>{ if(e.key==='Enter'){ const name=e.currentTarget.value.trim(); if(!name) return; const id = ensureTagId(name); editShortGoal(g.id,{ tags:[...(g.tags||[]), id] }); e.currentTarget.value=''; } }} style={{ width:'100%', padding:'8px 10px', borderRadius:10, border:'1px solid var(--border)', background:'transparent', color:'var(--fg)', marginTop:6 }} />
+              </div>
+            </div>
+            <div style={{ display:'flex', gap:8, marginTop:8 }}>
+              <button onClick={()=>deleteShortGoal(g.id)} style={{ ...ghostBtn(), textDecoration:'underline' }}>Delete</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* -------------------- WIZARD --------------------- */
+function Wizard({ state, setState, pushToast, celebrate }){
+  const [title, setTitle] = useState("");
+  const [area, setArea] = useState("Wealth");
+  const [deadline, setDeadline] = useState("2026-12-31");
+  const [effort, setEffort] = useState(8); // milestones
+  const [phases, setPhases] = useState(3);
+  const [useClientPlan, setUseClientPlan] = useState(true);
+
+  function generate(){
+    if(!title.trim()) return;
+    const id=uid();
+    const start=new Date(); const end=new Date(deadline);
+    const phaseCount=Math.max(1, phases);
+
+    // build phases with evenly spaced target dates
+    const totalMonths=Math.max(1, monthsBetween(start,end));
+    const monthsPerPhase=Math.max(1, Math.round(totalMonths/phaseCount));
+    const phs=[]; let d=new Date(start);
+    for(let i=0;i<phaseCount;i++){ const pd=new Date(d); pd.setMonth(pd.getMonth()+monthsPerPhase); phs.push({ id:uid(), title:Phase ${i+1}, by: pd.toISOString().slice(0,10), milestones:[] }); d=pd; }
+
+    // milestones distributed across phases
+    const mls = Array.from({length: Math.max(1, effort)}).map((_,i)=>({ id:uid(), title:Milestone ${i+1}, done:false }));
+    mls.forEach((m,i)=> phs[i%phs.length].milestones.push(m));
+
+    // suggest habits
+    const suggestions = suggestHabitsForArea(area, id);
+
+    // create short goals derived from phases
+    const short = phs.map((p)=> ({ id:uid(), area, title:${title} — ${p.title}, deadline:p.by, linkedLongTermId:id, progress:0 }));
+
+    const lg = { id, area, title, deadline, description:'Generated by Wizard', phases:phs, weightsByHabitId:{}, milestones:mls, tags:[] };
+
+    const subs = [];
+    if(area==='Wealth' && useClientPlan){
+      const cc = state.clientCalc;
+      const monthsLeft = Math.max(1, monthsBetween(new Date(), new Date(cc.deadline)));
+      const clientsNeeded = Math.ceil((cc.target||0)/Math.max(1, cc.avgMRR||1));
+      const closesPerMonth=Math.max(1, Math.ceil(clientsNeeded/monthsLeft));
+      const meetingsPerMonth=Math.ceil(closesPerMonth/Math.max(0.01,(cc.meetToClosePct||20)/100));
+      const leadsPerMonth=Math.ceil(meetingsPerMonth/Math.max(0.01,(cc.leadToMeetPct||20)/100));
+      const dmsPerMonth=Math.ceil(leadsPerMonth/0.02);
+      const dmsPerDay=Math.max(1, Math.ceil(dmsPerMonth/26));
+      subs.push({ id:uid(), area:'Wealth', title:DMs/day: ${dmsPerDay}, deadline:todayKey(), completed:false, tags:['tag_wealth_1m'] });
+      subs.push({ id:uid(), area:'Wealth', title:Meetings/mo: ${meetingsPerMonth}, deadline:cc.deadline, completed:false, tags:['tag_wealth_1m'] });
+      subs.push({ id:uid(), area:'Wealth', title:Closes/mo: ${closesPerMonth}, deadline:cc.deadline, completed:false, tags:['tag_wealth_1m'] });
+    }
+
+    setState(s=>({ ...s,
+      longGoals:[lg, ...s.longGoals],
+      shortGoals:[...short, ...s.shortGoals],
+      habits:[...suggestions, ...s.habits],
+      tasks:[...subs, ...s.tasks]
+    }));
+    celebrate('Roadmap generated');
+    pushToast('Phases, milestones, short goals, habits (and sales planner if Wealth) created.');
+  }
+
+  return (
+    <section style={glassCard()}>
+      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:8 }}>
+        <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>Smart Reverse Engineering Wizard</div>
+      </div>
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(2, minmax(0,1fr))', gap:10 }}>
+        <div style={{ display:'grid', gap:8 }}>
+          <Input value={title} onChange={setTitle} placeholder="Goal title (e.g., $1M by 2026)" />
+          <Select value={area} onChange={setArea} options={["Health","Wealth","Mental","Relationships"]} />
+          <Input type="date" value={deadline} onChange={setDeadline} />
+          <Input type="number" value={effort} onChange={setEffort} placeholder="Milestone count" />
+          <Input type="number" value={phases} onChange={setPhases} placeholder="Major phases" />
+          {area==='Wealth' && (
+            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:14 }}>
+              <input type="checkbox" checked={useClientPlan} onChange={e=>setUseClientPlan(e.target.checked)} />
+              Use Client Calculator to spawn sales subtasks
+            </label>
+          )}
+          <button onClick={generate} style={primaryBtn()}><Zap size={16}/> Generate Roadmap</button>
+        </div>
+        <div style={{ fontSize:13, opacity:.9 }}>
+          Wizard creates a roadmap → phases (dated) → short-term goals → suggested daily habits. If Wealth + enabled, adds DMs/day, meetings/mo, closes/mo tasks using your client planner.
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function suggestHabitsForArea(area, linkId){
+  const base=[];
+  if(area==='Wealth'){
+    base.push({ id:uid(), area, title:'Daily outreach', type:'number', target:50, unit:'msgs', linkedLongTermId:linkId, impactWeight:0.5, recurring:true, tags:['tag_wealth_1m'] });
+    base.push({ id:uid(), area, title:'Sales call practice', type:'time', target:20, unit:'min', linkedLongTermId:linkId, impactWeight:0.2, recurring:true, tags:['tag_wealth_1m'] });
+  } else if(area==='Health'){
+    base.push({ id:uid(), area, title:'Gym (45+ min)', type:'checkbox', target:1, unit:'done', linkedLongTermId:linkId, impactWeight:0.5, recurring:true, tags:['tag_bf13'] });
+    base.push({ id:uid(), area, title:'Protein 160g', type:'number', target:160, unit:'g', linkedLongTermId:linkId, impactWeight:0.3, recurring:true, tags:['tag_bf13'] });
+  } else if(area==='Mental'){
+    base.push({ id:uid(), area, title:'Landmark reflection', type:'checkbox', target:1, unit:'done', linkedLongTermId:linkId, impactWeight:0.5, recurring:true, tags:[] });
+  } else if(area==='Relationships'){
+    base.push({ id:uid(), area, title:'Family check-in', type:'checkbox', target:1, unit:'done', linkedLongTermId:linkId, impactWeight:0.5, recurring:true, tags:[] });
+  }
+  return base;
+}
+
+/* -------------------- CLIENT CALCULATOR PAGE --------------------- */
+function ClientCalcPage({ state, setState }){
+  return (
+    <section style={glassCard()}>
+      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+        <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>Client Calculator</div>
+      </div>
+      <ClientCalculator state={state} setState={setState} />
+    </section>
+  );
+}
+function ClientCalculator({ state, setState }){
+  const [form,setForm]=useState(state.clientCalc);
+  useEffect(()=>setState(s=>({...s, clientCalc:form})),[form]);
+
+  const monthsLeft = useMemo(()=>{ const now=new Date(); const end=new Date(form.deadline); return Math.max(1, monthsBetween(now,end)); },[form.deadline]);
+  const clientsNeeded = Math.ceil((form.target||0)/Math.max(1, form.avgMRR||1));
+  const meetToClose=(form.meetToClosePct||20)/100; const leadToMeet=(form.leadToMeetPct||20)/100;
+  const closesPerMonth=Math.max(1, Math.ceil(clientsNeeded/monthsLeft));
+  const meetingsPerMonth=Math.ceil(closesPerMonth/Math.max(0.01, meetToClose));
+  const leadsPerMonth=Math.ceil(meetingsPerMonth/Math.max(0.01, leadToMeet));
+  const dmsPerMonth=Math.ceil(leadsPerMonth/0.02);
+  const dmsPerDay=Math.max(1, Math.ceil(dmsPerMonth/26));
+
+  function spawnSubtasks(){
+    const subs=[
+      { id:uid(), area:'Wealth', title:DMs/day: ${dmsPerDay}, deadline:todayKey(), completed:false, tags:['tag_wealth_1m'] },
+      { id:uid(), area:'Wealth', title:Meetings/mo: ${meetingsPerMonth}, deadline:form.deadline, completed:false, tags:['tag_wealth_1m'] },
+      { id:uid(), area:'Wealth', title:Closes/mo: ${closesPerMonth}, deadline:form.deadline, completed:false, tags:['tag_wealth_1m'] },
+    ];
+    setState(s=>({ ...s, tasks:[...subs, ...s.tasks] }));
+  }
+
+  return (
+    <div style={{ display:'grid', gridTemplateColumns:'repeat(2, minmax(0,1fr))', gap:14 }}>
+      <div style={{ display:'grid', gap:10 }}>
+        <Input type="number" value={form.target} onChange={v=>setForm({...form, target:Number(v)})} placeholder="Target ARR ($)" />
+        <Input type="date" value={form.deadline} onChange={v=>setForm({...form, deadline:v})} />
+        <Input type="number" value={form.avgMRR} onChange={v=>setForm({...form, avgMRR:Number(v)})} placeholder="Avg client MRR ($)" />
+        <Input type="number" value={form.leadToMeetPct} onChange={v=>setForm({...form, leadToMeetPct:Number(v)})} placeholder="Lead → meeting %" />
+        <Input type="number" value={form.meetToClosePct} onChange={v=>setForm({...form, meetToClosePct:Number(v)})} placeholder="Meeting → close %" />
+        <button onClick={spawnSubtasks} style={primaryBtn()}><Plus size={16}/> Spawn subtasks</button>
+      </div>
+      <div style={{ display:'grid', gap:6, fontSize:14 }}>
+        <div>Months left: <b>{monthsLeft}</b></div>
+        <div>Clients needed: <b>{clientsNeeded}</b></div>
+        <div>Closes/month: <b>{closesPerMonth}</b></div>
+        <div>Meetings/month: <b>{meetingsPerMonth}</b></div>
+        <div>Leads/month: <b>{leadsPerMonth}</b></div>
+        <div>DMs/day (26 workdays): <b style={{ color:'var(--brand2)' }}>{dmsPerDay}</b></div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------- AI SEARCH (ChatGPT) --------------------- */
+function AISearch({ pushToast }){
+  const [mode,setMode]=useState('chatgpt'); // 'chatgpt' | 'api'
+  const [prompt,setPrompt]=useState('');
+  const [apiKey,setApiKey]=useState(localStorage.getItem('openai_key')||'');
+  const [model,setModel]=useState('gpt-4o-mini');
+  const [answer,setAnswer]=useState('');
+
+  async function run(){
+    if(!prompt.trim()) return;
+    if(mode==='chatgpt'){
+      try{
+        await navigator.clipboard.writeText(prompt);
+        pushToast('Prompt copied. Opening ChatGPT — paste to start the chat.');
+      }catch{ pushToast('Opening ChatGPT (copy to clipboard may be blocked).'); }
+      window.open('https://chat.openai.com/','_blank','noopener');
+      return;
+    }
+    if(!apiKey){ alert('Add your OpenAI API key first (stored locally).'); return; }
+    try{
+      const res = await fetch('https://api.openai.com/v1/chat/completions',{
+        method:'POST',
+        headers:{ 'Content-Type':'application/json', 'Authorization':Bearer ${apiKey} },
+        body: JSON.stringify({ model, messages:[{ role:'user', content: prompt }], temperature:0.5 })
+      });
+      const d = await res.json();
+      if(d.error){ setAnswer(Error: ${d.error.message}); return; }
+      setAnswer(d.choices?.[0]?.message?.content || 'No answer');
+    }catch(e){ setAnswer('Network/CORS error. Try ChatGPT mode.'); }
+  }
+  return (
+    <section style={glassCard()}>
+      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+        <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>AI Search</div>
+        <div style={{ display:'flex', gap:8 }}>
+          <button onClick={()=>setMode('chatgpt')} style={{ ...ghostBtn(), background: mode==='chatgpt'? 'linear-gradient(135deg, var(--brand2), var(--brand1))':'transparent', color: mode==='chatgpt'?'#fff':'var(--fg)' }}>ChatGPT</button>
+          <button onClick={()=>setMode('api')} style={{ ...ghostBtn(), background: mode==='api'? 'linear-gradient(135deg, var(--brand2), var(--brand1))':'transparent', color: mode==='api'?'#fff':'var(--fg)' }}>API</button>
+        </div>
+      </div>
+      <div style={{ display:'grid', gap:10, marginTop:10 }}>
+        <Input value={prompt} onChange={setPrompt} placeholder="Ask anything (e.g., best LinkedIn outreach opener for IVF clinics)" />
+        {mode==='api' && (
+          <div style={{ display:'grid', gridTemplateColumns:'2fr 1fr', gap:8 }}>
+            <Input value={apiKey} onChange={(v)=>{ setApiKey(v); localStorage.setItem('openai_key', v);} } placeholder="OpenAI API key (stored locally)" />
+            <Select value={model} onChange={setModel} options={["gpt-4o-mini","gpt-4o","o4-mini"]} />
+          </div>
+        )}
+        <div style={{ display:'flex', gap:8 }}>
+          <button onClick={run} style={primaryBtn()}><Search size={16}/> Ask</button>
+          <button onClick={()=>setAnswer('')} style={ghostBtn()}>Clear</button>
+        </div>
+        {answer && (
+          <div style={{ ...row, whiteSpace:'pre-wrap' }}>{answer}</div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* -------------------- SETTINGS & WEEKLY --------------------- */
+function Settings({ state, setState, notifGranted, onEnableNotif, renameTag, recolorTag, deleteTag, addTag }){
+  const [json,setJson]=useState("");
+  const [tagName,setTagName]=useState("");
+  const [tagColor,setTagColor]=useState("#60A5FA");
+  return (
+    <section style={{ display:'grid', gridTemplateColumns:'repeat(2, minmax(0,1fr))', gap:12 }}>
+      <div style={glassCard()}>
+        <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>Notifications</div>
+        <div style={{ marginTop:8 }}>
+          {notifGranted? <div style={{ fontSize:14 }}>Notifications enabled.</div> : <button onClick={onEnableNotif} style={primaryBtn()}><Zap size={16}/> Enable notifications</button>}
+          <div style={{ fontSize:12, opacity:.85, marginTop:6 }}>Due/overdue alerts work while this tab is open.</div>
+        </div>
+      </div>
+      <div style={glassCard()}>
+        <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>Data</div>
+        <div style={{ display:'flex', gap:8, marginTop:8 }}>
+          <button onClick={()=>setJson(JSON.stringify(state,null,2))} style={primaryBtn()}>Export</button>
+          <button onClick={()=>{ try{ setState(JSON.parse(json)); } catch{ alert('Invalid JSON'); } }} style={primaryBtn()}>Import</button>
+          <button onClick={()=>{ if(confirm('Reset all data?')) setState(defaultState()); }} style={ghostBtn()}>Reset</button>
+        </div>
+        <textarea value={json} onChange={e=>setJson(e.target.value)} placeholder="State JSON here" style={{ width:'100%', height:220, marginTop:8, padding:12, borderRadius:12, border:'1px solid var(--border)', background:'var(--glassLight)', color:'var(--fg)' }} />
+      </div>
+      <div style={glassCard()}>
+        <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>Tags</div>
+        <div style={{ display:'grid', gap:8, marginTop:8 }}>
+          <div style={{ display:'flex', gap:8 }}>
+            <Input value={tagName} onChange={setTagName} placeholder="New tag name" />
+            <input type="color" value={tagColor} onChange={e=>setTagColor(e.target.value)} style={{ width:44, height:44, border:'none', background:'transparent' }} />
+            <button onClick={()=>{ if(!tagName.trim()) return; addTag(tagName.trim(), tagColor); setTagName(''); }} style={primaryBtn()}>Add Tag</button>
+          </div>
+          <div style={{ display:'grid', gap:8 }}>
+            {state.tags.map(t=> (
+              <div key={t.id} style={{ ...row, display:'grid', gridTemplateColumns:'1fr auto auto auto', gap:8, alignItems:'center' }}>
+                <EditableText value={t.name} onChange={(v)=>renameTag(t.id,v)} />
+                <input type="color" value={t.color} onChange={e=>recolorTag(t.id,e.target.value)} style={{ width:36, height:36, border:'none', background:'transparent' }} />
+                <div style={{ padding:'6px 12px', borderRadius:999, border:'1px solid var(--border)', background:t.color, color:'#fff' }}>#{t.name}</div>
+                <button onClick={()=>deleteTag(t.id)} style={{ ...ghostBtn(), textDecoration:'underline' }}>Delete</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+function WeeklyScores({ state }){
+  const scores=state.weeklyScores;
+  return (
+    <section style={glassCard()}>
+      <div style={{ fontWeight:900, fontFamily:'Space Grotesk', marginBottom:8 }}>Weekly Scores</div>
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(4, minmax(0,1fr))', gap:10 }}>
+        {state.areas.map(a=> (
+          <div key={a}>
+            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', fontSize:13, marginBottom:4 }}>
+              <span>{a}</span><span>{fmtPct(scores[a]||0)}</span>
+            </div>
+            <ProgressBar value={scores[a]||0} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* -------------------- QUICK ADD SHEET --------------------- */
+function QuickAddSheet({ open, onClose, state, setState }){
+  const [tab,setTab]=useState('Habit');
+  const [form,setForm]=useState({ area:'Wealth', title:'', type:'checkbox', target:1, unit:'done', impactWeight:0.3, linkedLongTermId:'', linkedShortTermId:'', recurring:true, deadline: todayKey(), tags:[] });
+
+  useEffect(()=>{ if(!open){ setTab('Habit'); setForm({ area:'Wealth', title:'', type:'checkbox', target:1, unit:'done', impactWeight:0.3, linkedLongTermId:'', linkedShortTermId:'', recurring:true, deadline: todayKey(), tags:[] }); } },[open]);
+
+  function add(){
+    if(!form.title.trim()) return;
+    if(tab==='Habit'){
+      const h = { id:uid(), area:form.area, title:form.title, type:form.type, target:form.target, unit:form.unit, options: form.options||[], linkedLongTermId:form.linkedLongTermId||'', impactWeight:Number(form.impactWeight)||0, recurring: !!form.recurring, tags:form.tags||[] };
+      setState(s=>({ ...s, habits:[h, ...s.habits] }));
+    } else if(tab==='Task'){
+      const t = { id:uid(), area:form.area, title:form.title, deadline:form.deadline||todayKey(), completed:false, tags:form.tags||[], linkedShortTermId:form.linkedShortTermId||'', linkedLongTermId:form.linkedLongTermId||'' };
+      setState(s=>({ ...s, tasks:[t, ...s.tasks] }));
+    } else if(tab==='Goal'){
+      const g = { id:uid(), area:form.area, title:form.title, deadline:form.deadline||todayKey(), description:'', phases:[], weightsByHabitId:{}, milestones:[], tags:form.tags||[] };
+      setState(s=>({ ...s, longGoals:[g, ...s.longGoals] }));
+    } else if(tab==='Short Goal'){
+      const sg = { id:uid(), area:form.area, title:form.title, deadline:form.deadline||todayKey(), linkedLongTermId:form.linkedLongTermId||'', progress:0, tags:form.tags||[] };
+      setState(s=>({ ...s, shortGoals:[sg, ...s.shortGoals] }));
+    }
+    onClose();
+  }
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={onClose}
+            style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:2600 }} />
+          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1,y:0}} exit={{opacity:0,y:20}}
+            style={{ position:'fixed', inset:'8% 50% auto 8%', margin:'auto', zIndex:2700, ...glassCard({ padding:22 }) }}>
+            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+              <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+                {['Habit','Task','Goal','Short Goal'].map(t=> (
+                  <button key={t} onClick={()=>setTab(t)} style={{ ...ghostBtn(), background: tab===t? 'linear-gradient(135deg, var(--brand2), var(--brand1))':'transparent', color: tab===t?'#fff':'var(--fg)' }}>{t}</button>
+                ))}
+              </div>
+              <button onClick={onClose} style={ghostBtn()}><X size={16}/> Close</button>
+            </div>
+            <div style={{ height:1, background:'var(--border)', margin:'12px 0' }} />
+
+            {/* Form */}
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(2, minmax(0,1fr))', gap:12 }}>
+              <div style={{ display:'grid', gap:8 }}>
+                <Select value={form.area} onChange={v=>setForm({...form, area:v})} options={["Health","Wealth","Mental","Relationships"]} />
+                <Input value={form.title} onChange={v=>setForm({...form, title:v})} placeholder={${tab} title} />
+                {tab==='Habit' && (
+                  <>
+                    <Select value={form.type} onChange={v=>setForm({...form, type:v})} options={["checkbox","number","time","rating","select","text"]} />
+                    {(form.type==='number'||form.type==='time'||form.type==='rating') && <Input type="number" value={form.target} onChange={v=>setForm({...form, target:Number(v)})} placeholder="Target" />}
+                    {(form.type==='number'||form.type==='time') && <Input value={form.unit} onChange={v=>setForm({...form, unit:v})} placeholder="Unit (e.g., g, min)" />}
+                    {form.type==='select' && <Input value={form.options||''} onChange={v=>setForm({...form, options:String(v).split(',').map(s=>s.trim()).filter(Boolean) })} placeholder="Options (comma-separated)" />}
+                  </>
+                )}
+                {(tab==='Task' || tab==='Goal' || tab==='Short Goal') && (
+                  <Input type="date" value={form.deadline} onChange={v=>setForm({...form, deadline:v})} />
+                )}
+                {/* Linkage */}
+                <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
+                  <div>
+                    <div style={{ fontSize:12, opacity:.85, marginBottom:4 }}>Link to Short</div>
+                    <Select value={form.linkedShortTermId||''} onChange={v=>setForm({...form, linkedShortTermId:v})} options={["", ...state.shortGoals.map(s=>s.id)]} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize:12, opacity:.85, marginBottom:4 }}>Link to Long</div>
+                    <Select value={form.linkedLongTermId||''} onChange={v=>setForm({...form, linkedLongTermId:v})} options={["", ...state.longGoals.map(g=>g.id)]} />
+                  </div>
+                </div>
+                <button onClick={add} style={primaryBtn()}><Plus size={16}/> Add</button>
+              </div>
+              <div style={{ fontSize:13, opacity:.9 }}>
+                <b>Tips</b>
+                <ul style={{ margin:0, paddingLeft:16 }}>
+                  <li>Link items so progress rolls up to long goals and shows in the Mind Map.</li>
+                  <li>Use tags and filter on Dashboard to focus.</li>
+                </ul>
+              </div>
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/* -------------------- HELPERS --------------------- */
+function computeWeeklyScores(state){
+  const last7=[...Array(7)].map((_,i)=>daysAgoKey(i));
+  const scores={ Health:0, Wealth:0, Mental:0, Relationships:0 };
+  state.areas.forEach(area=>{
+    const habits=state.habits.filter(h=>h.area===area);
+    if(!habits.length) return;
+    const dayScores=last7.map(k=>{ const entries=state.daily[k]||{}; const hs=habits.map(h=>computeHabitProgressForDay(h, entries[h.id])); return hs.reduce((a,b)=>a+b,0)/habits.length; });
+    scores[area]=dayScores.reduce((a,b)=>a+b,0)/dayScores.length;
+  });
+  return scores;
+}
+function opportunityCostText(h, shortfall, clientCalc){
+  if(h.area==="Wealth" && /outreach/i.test(h.title)){
+    const cr=(clientCalc.meetToClosePct||20)/100; const leadsPerMsg=0.02; const missedDeals=shortfall*leadsPerMsg*cr; const estLoss=Math.round(missedDeals*(clientCalc.avgMRR||2000)*6);
+    return Skipping ${shortfall} outreach likely cost ~$${estLoss} over 6 months. Do 10 quick DMs now to claw it back.;
+  }
+  if(h.area==="Health" && /Gym|kcal|Protein/i.test(h.title)){
+    if(/Gym/i.test(h.title)) return "Missed gym = energy dip + slower fat loss. Do a 10-min HIIT now.";
+    if(/Protein/i.test(h.title)) return "Low protein risks muscle loss while cutting. Add Greek yogurt or a scoop now.";
+  }
+  return "Small slips today become big delays. Do a micro-step now to stay consistent.";
+}
+
+/* -------------------- MIND MAP (Defined) --------------------- */
+function MindMap({ state }){
+  // Build nodes and links
+  const nodes=[]; const links=[];
+  state.longGoals.forEach((g,i)=> nodes.push({ id:g.id, label:g.title, type:'long', col:0, idx:i }));
+  state.shortGoals.forEach((s,i)=>{ if(s.linkedLongTermId){ nodes.push({ id:s.id, label:s.title, type:'short', col:1, idx:i }); links.push({ from:s.linkedLongTermId, to:s.id }); } });
+  state.habits.forEach((h,i)=>{ if(h.linkedLongTermId){ nodes.push({ id:h.id, label:h.title, type:'habit', col:2, idx:i }); links.push({ from:h.linkedLongTermId, to:h.id }); } });
+  state.tasks.forEach((t,i)=>{ const col = t.linkedShortTermId? 2 : (t.linkedLongTermId? 2 : 3); const parent = t.linkedShortTermId || t.linkedLongTermId; nodes.push({ id:t.id, label:t.title, type:'task', col, idx:i }); if(parent) links.push({ from:parent, to:t.id }); });
+
+  const columns = Math.max(1, Math.max(0, ...nodes.map(n=>n.col))+1);
+  const byCol = Array.from({length:columns},()=>[]);
+  nodes.forEach(n=>byCol[n.col].push(n));
+  byCol.forEach(col=> col.sort((a,b)=> a.label.localeCompare(b.label)) );
+
+  const colWidth = 320, rowHeight = 90, margin=40;
+  const positions = {};
+  byCol.forEach((col,ci)=>{
+    col.forEach((n,ri)=>{ positions[n.id] = { x: margin + ci*colWidth, y: margin + ri*rowHeight }; });
+  });
+
+  const [zoom,setZoom] = useState(1);
+  const [pan,setPan] = useState({x:0,y:0});
+
+  function onWheel(e){ e.preventDefault(); const delta = -e.deltaY * 0.001; setZoom(z => Math.max(.4, Math.min(2, z + delta))); }
+  function onMouseDown(e){
+    e.preventDefault();
+    let last={x:e.clientX,y:e.clientY}, dragging=true;
+    const mm=(ev)=>{ if(!dragging) return; setPan(p=>({ x: p.x + (ev.clientX-last.x), y: p.y + (ev.clientY-last.y) })); last={x:ev.clientX,y:ev.clientY}; };
+    const up=()=>{ dragging=false; window.removeEventListener('mousemove',mm); window.removeEventListener('mouseup',up); };
+    window.addEventListener('mousemove',mm); window.addEventListener('mouseup',up);
+  }
+
+  return (
+    <section style={glassCard({ padding:0, overflow:'hidden' })}>
+      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:12, borderBottom:'1px solid var(--border)' }}>
+        <div style={{ fontWeight:900, fontFamily:'Space Grotesk' }}>Visual Goal Map</div>
+        <div style={{ display:'flex', gap:8, alignItems:'center' }}>
+          <div style={{ fontSize:12, opacity:.85 }}>Zoom {Math.round(zoom*100)}%</div>
+        </div>
+      </div>
+      <div onWheel={onWheel} onMouseDown={onMouseDown}
+        style={{ height:520, position:'relative', cursor:'grab', background:'linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02))' }}>
+        <svg width="2000" height="1200" style={{ position:'absolute', transform:translate(${pan.x}px, ${pan.y}px) scale(${zoom}), transformOrigin:'0 0' }}>
+          {links.map((l,idx)=>{
+            const a=positions[l.from], b=positions[l.to]; if(!a||!b) return null;
+            const path=M${a.x+220},${a.y+28} C ${a.x+260},${a.y+28} ${b.x-40},${b.y+28} ${b.x},${b.y+28};
+            return <path key={idx} d={path} stroke="url(#linkGrad)" strokeWidth={2} fill="none" opacity={.7}/>;
+          })}
+          <defs>
+            <linearGradient id="linkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#06B6D4"/><stop offset="100%" stopColor="#7C3AED"/>
+            </linearGradient>
+          </defs>
+          {nodes.map(n=>{
+            const p=positions[n.id]; if(!p) return null; const color = n.type==='long'? '#7C3AED' : n.type==='short'? '#06B6D4' : n.type==='habit'? '#22C55E' : '#9DB4D3';
+            return (
+              <g key={n.id} transform={translate(${p.x},${p.y})}>
+                <rect rx="12" ry="12" width="220" height="56" fill="rgba(255,255,255,0.08)" stroke={color} />
+                <text x="12" y="22" style={{ fill:'#fff', fontWeight:700, fontSize:12 }}>{n.type.toUpperCase()}</text>
+                <text x="12" y="40" style={{ fill:'#E8EEFF', fontSize:12 }}>
+                  {n.label.length>28 ? n.label.slice(0,27)+'…' : n.label}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+        {nodes.length===0 && (
+          <div style={{ position:'absolute', inset:0, display:'grid', placeItems:'center', opacity:.85 }}>No links yet — link short goals / habits / tasks to long goals.</div>
+        )}
+      </div>
+    </section>
+  );
+}
